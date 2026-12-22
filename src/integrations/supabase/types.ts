@@ -23,6 +23,7 @@ export type Database = {
           ip_address: unknown
           last_attempt: string | null
         }
+        ComputedFields: never
         Insert: {
           attempt_count?: number | null
           blocked_until?: string | null
@@ -49,6 +50,7 @@ export type Database = {
           position: number
           song_id: string
         }
+        ComputedFields: never
         Insert: {
           added_at?: string
           id?: string
@@ -88,6 +90,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -113,6 +116,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -139,6 +143,7 @@ export type Database = {
           value: string
           weight: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -162,6 +167,7 @@ export type Database = {
           template: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -185,6 +191,7 @@ export type Database = {
           status: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -235,6 +242,7 @@ export type Database = {
           updated_at: string
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           commissioned_by?: string | null
           created_at?: string
@@ -299,6 +307,7 @@ export type Database = {
           song_id: string
           station_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -340,11 +349,12 @@ export type Database = {
           last_tuned_at: string | null
           mood: string | null
           name: string
-          taste: Json
+          taste: NonNullable<Json>
           updated_at: string
           user_id: string
           wildcard: boolean
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           genres?: string[]
@@ -354,7 +364,7 @@ export type Database = {
           last_tuned_at?: string | null
           mood?: string | null
           name?: string
-          taste?: Json
+          taste?: NonNullable<Json>
           updated_at?: string
           user_id: string
           wildcard?: boolean
@@ -368,7 +378,7 @@ export type Database = {
           last_tuned_at?: string | null
           mood?: string | null
           name?: string
-          taste?: Json
+          taste?: NonNullable<Json>
           updated_at?: string
           user_id?: string
           wildcard?: boolean
@@ -386,6 +396,7 @@ export type Database = {
           user_id: string | null
           wild_card_mode: boolean | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           excluded_instruments?: string[] | null
@@ -415,6 +426,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -438,6 +450,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -475,6 +488,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           first_played_at?: string
@@ -505,6 +519,7 @@ export type Database = {
           value: string
           weight: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -527,8 +542,11 @@ export type Database = {
     }
     Functions: {
       commission_track: { Args: { p_station: string }; Returns: string }
-      get_admin_stats: { Args: never; Returns: Json }
-      get_current_user_email: { Args: never; Returns: string }
+      get_admin_stats: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_current_user_email: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -537,7 +555,7 @@ export type Database = {
         Returns: boolean
       }
       library_genres: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           genre: string
           n: number
@@ -584,7 +602,10 @@ export type Database = {
         Args: { p_signal: string; p_song: string; p_station: string }
         Returns: Json
       }
-      seed_premade_songs: { Args: never; Returns: undefined }
+      seed_premade_songs: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       system_update_song: {
         Args: { song_id: string; update_data: Json }
         Returns: boolean
