@@ -1,5 +1,5 @@
 import type { Segment, WorkoutTrack } from './types';
-import { SEGMENTS } from './types';
+import { SEGMENTS, suitsClass } from './types';
 
 export const SET_MINUTES = [15, 20, 25, 30] as const;
 
@@ -14,9 +14,9 @@ export function segmentTargets(minutes: number): Record<Segment, number> {
   return { warmup: edge * 60, main: (minutes - edge * 2) * 60, cooldown: edge * 60 };
 }
 
-/** Real duration when it has been measured, otherwise the requested length. */
+/** Real duration when it has been measured, otherwise the requested length (uploaded songs have none). */
 export function trackSeconds(t: Pick<WorkoutTrack, 'actual_duration_seconds' | 'requested_length_seconds'>): number {
-  return Number(t.actual_duration_seconds ?? t.requested_length_seconds);
+  return Number(t.actual_duration_seconds ?? t.requested_length_seconds ?? 0);
 }
 
 export function totalSeconds(items: SetItem[]): number {
@@ -43,7 +43,7 @@ function fillSegment(pool: WorkoutTrack[], target: number): { picked: WorkoutTra
 }
 
 /**
- * Fills a class from approved, ready tracks of that class only — warm-up, main, cooldown —
+ * Fills a class from approved, ready tracks that suit it (primary or extra class) — warm-up, main, cooldown —
  * with no track used twice. `missing` is the seconds each segment is short.
  */
 export function buildSet(tracks: WorkoutTrack[], classType: string, minutes: number): { items: SetItem[]; missing: Record<Segment, number> } {
@@ -54,10 +54,10 @@ export function buildSet(tracks: WorkoutTrack[], classType: string, minutes: num
 
   for (const segment of SEGMENTS) {
     const pool = tracks.filter((t) =>
-      t.review_status === 'approved' && t.status === 'ready' && t.class_type === classType && t.segment === segment && !used.has(t.id));
+      t.review_status === 'approved' && t.status === 'ready' && suitsClass(t, classType) && t.segment === segment && !used.has(t.id));
     const result = fillSegment(pool, targets[segment]);
     missing[segment] = result.missing;
-    const bpm = (t: WorkoutTrack) => Number(t.measured_bpm ?? t.target_bpm);
+    const bpm = (t: WorkoutTrack) => Number(t.measured_bpm ?? t.target_bpm ?? 0);
     result.picked.sort((a, b) => (segment === 'cooldown' ? bpm(b) - bpm(a) : bpm(a) - bpm(b)));
     for (const track of result.picked) {
       used.add(track.id);
@@ -77,14 +77,20 @@ const csvCell = (v: unknown) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** One row per track, in order, with the rights-log fields. */
+/** One row per track, in order, with the rights-log fields for generated and uploaded tracks. */
 export function setToCsv(items: SetItem[]): string {
-  const header = ['position', 'segment', 'track', 'genre', 'vocals', 'target_bpm', 'measured_bpm', 'bpm_source', 'duration_seconds',
-    'provider', 'model_id', 'provider_plan', 'provider_request_id', 'provider_plan_source', 'credits_used', 'generated_at', 'track_id'];
-  const rows = items.map((i, idx) => [
-    idx + 1, i.segment, i.track.title, i.track.genre, i.track.vocal_mode, i.track.target_bpm, i.track.measured_bpm, i.track.bpm_source,
-    trackSeconds(i.track), i.track.provider, i.track.model_id, i.track.provider_plan, i.track.provider_request_id,
-    i.track.provider_plan_source, i.track.credits_used, i.track.generated_at, i.track.id,
-  ]);
+  const header = ['position', 'segment', 'track', 'class_type', 'extra_class_types', 'genre', 'vocals', 'target_bpm', 'measured_bpm', 'bpm_source',
+    'duration_seconds', 'origin', 'provider', 'model_id', 'provider_plan', 'provider_request_id', 'provider_plan_source', 'credits_used', 'generated_at',
+    'source_url', 'downloaded_on', 'original_filename', 'uploaded_by', 'uploaded_by_email', 'uploaded_at',
+    'rights_confirmation', 'rights_confirmed_by', 'rights_confirmed_at', 'track_id'];
+  const rows = items.map((i, idx) => {
+    const t = i.track;
+    return [
+      idx + 1, i.segment, t.title, t.class_type, (t.extra_class_types ?? []).join('; '), t.genre, t.vocal_mode, t.target_bpm, t.measured_bpm, t.bpm_source,
+      trackSeconds(t), t.origin, t.provider, t.model_id, t.provider_plan, t.provider_request_id, t.provider_plan_source, t.credits_used, t.generated_at,
+      t.source_url, t.downloaded_on, t.original_filename, t.uploaded_by, t.uploaded_by_email, t.uploaded_at,
+      t.rights_confirmation, t.rights_confirmed_by, t.rights_confirmed_at, t.id,
+    ];
+  });
   return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
 }

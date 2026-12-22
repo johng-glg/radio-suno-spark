@@ -5,7 +5,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { CLASS_PRESETS, classLabel, getPreset } from '@/lib/workout/presets';
 import { SET_MINUTES, buildSet, formatDuration, setToCsv, totalSeconds, trackSeconds, type SetItem } from '@/lib/workout/setBuilder';
-import { SEGMENTS, SEGMENT_LABELS, type Segment, type WorkoutTrack } from '@/lib/workout/types';
+import { SEGMENTS, SEGMENT_LABELS, suitsClass, type Segment, type WorkoutTrack } from '@/lib/workout/types';
+import { SETS_KEY } from '@/hooks/useWorkout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,8 +14,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-
-const SETS_KEY = ['workout', 'sets'] as const;
 
 function downloadCsv(name: string, items: SetItem[]) {
   const url = URL.createObjectURL(new Blob([setToCsv(items)], { type: 'text/csv' }));
@@ -47,7 +46,7 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
     },
   });
 
-  const approved = tracks.filter((t) => t.status === 'ready' && t.review_status === 'approved' && t.class_type === classType);
+  const approved = tracks.filter((t) => t.status === 'ready' && t.review_status === 'approved' && suitsClass(t, classType));
   const unused = approved.filter((t) => !items.some((i) => i.track.id === t.id));
   const total = totalSeconds(items);
 
@@ -142,7 +141,7 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
       <Card>
         <CardHeader>
           <CardTitle>Build a class set</CardTitle>
-          <CardDescription>Fills warm-up, main and cooldown from approved tracks only, with no repeats.</CardDescription>
+          <CardDescription>Fills warm-up, main and cooldown from approved tracks only, generated or uploaded, with no repeats.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -201,7 +200,7 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
                     <p className="font-medium break-words">{index + 1}. {item.track.title}</p>
                     <div className="flex flex-wrap gap-1.5 mt-1">
                       <Badge variant="outline">{SEGMENT_LABELS[item.segment]}</Badge>
-                      <Badge variant="secondary">{Number(item.track.measured_bpm ?? item.track.target_bpm)} BPM</Badge>
+                      <Badge variant="secondary">{item.track.measured_bpm ?? item.track.target_bpm ?? 'No'} BPM</Badge>
                       <Badge variant="secondary">{formatDuration(trackSeconds(item.track))}</Badge>
                     </div>
                   </div>

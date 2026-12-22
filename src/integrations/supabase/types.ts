@@ -682,13 +682,16 @@ export type Database = {
         Row: {
           actual_duration_seconds: number | null
           attempts: number
-          batch_id: string
+          batch_id: string | null
           bpm_source: string | null
           class_type: string
+          content_hash: string | null
           created_at: string
           created_by: string
           credits_used: number | null
+          downloaded_on: string | null
           error: string | null
+          extra_class_types: string[]
           generated_at: string | null
           genre: string
           id: string
@@ -696,33 +699,45 @@ export type Database = {
           model_id: string | null
           next_attempt_at: string | null
           notes: string | null
+          origin: string
+          original_filename: string | null
           prompt: string
           provider: string | null
           provider_plan: string | null
           provider_plan_source: string | null
           provider_request_id: string | null
-          requested_length_seconds: number
+          requested_length_seconds: number | null
           review_status: string
+          rights_confirmation: string | null
+          rights_confirmed_at: string | null
+          rights_confirmed_by: string | null
           segment: string
+          source_url: string | null
           started_at: string | null
           status: string
           storage_path: string | null
-          target_bpm: number
+          target_bpm: number | null
           title: string
           updated_at: string
+          uploaded_at: string | null
+          uploaded_by: string | null
+          uploaded_by_email: string | null
           vocal_mode: string
         }
         ComputedFields: never
         Insert: {
           actual_duration_seconds?: number | null
           attempts?: number
-          batch_id: string
+          batch_id?: string | null
           bpm_source?: string | null
           class_type: string
+          content_hash?: string | null
           created_at?: string
           created_by?: string
           credits_used?: number | null
+          downloaded_on?: string | null
           error?: string | null
+          extra_class_types?: string[]
           generated_at?: string | null
           genre: string
           id?: string
@@ -730,32 +745,44 @@ export type Database = {
           model_id?: string | null
           next_attempt_at?: string | null
           notes?: string | null
+          origin?: string
+          original_filename?: string | null
           prompt: string
           provider?: string | null
           provider_plan?: string | null
           provider_plan_source?: string | null
           provider_request_id?: string | null
-          requested_length_seconds: number
+          requested_length_seconds?: number | null
           review_status?: string
+          rights_confirmation?: string | null
+          rights_confirmed_at?: string | null
+          rights_confirmed_by?: string | null
           segment?: string
+          source_url?: string | null
           started_at?: string | null
           status?: string
           storage_path?: string | null
-          target_bpm: number
+          target_bpm?: number | null
           title: string
           updated_at?: string
+          uploaded_at?: string | null
+          uploaded_by?: string | null
+          uploaded_by_email?: string | null
           vocal_mode?: string
         }
         Update: {
           actual_duration_seconds?: number | null
           attempts?: number
-          batch_id?: string
+          batch_id?: string | null
           bpm_source?: string | null
           class_type?: string
+          content_hash?: string | null
           created_at?: string
           created_by?: string
           credits_used?: number | null
+          downloaded_on?: string | null
           error?: string | null
+          extra_class_types?: string[]
           generated_at?: string | null
           genre?: string
           id?: string
@@ -763,20 +790,29 @@ export type Database = {
           model_id?: string | null
           next_attempt_at?: string | null
           notes?: string | null
+          origin?: string
+          original_filename?: string | null
           prompt?: string
           provider?: string | null
           provider_plan?: string | null
           provider_plan_source?: string | null
           provider_request_id?: string | null
-          requested_length_seconds?: number
+          requested_length_seconds?: number | null
           review_status?: string
+          rights_confirmation?: string | null
+          rights_confirmed_at?: string | null
+          rights_confirmed_by?: string | null
           segment?: string
+          source_url?: string | null
           started_at?: string | null
           status?: string
           storage_path?: string | null
-          target_bpm?: number
+          target_bpm?: number | null
           title?: string
           updated_at?: string
+          uploaded_at?: string | null
+          uploaded_by?: string | null
+          uploaded_by_email?: string | null
           vocal_mode?: string
         }
         Relationships: [
@@ -872,13 +908,16 @@ export type Database = {
         Returns: {
           actual_duration_seconds: number | null
           attempts: number
-          batch_id: string
+          batch_id: string | null
           bpm_source: string | null
           class_type: string
+          content_hash: string | null
           created_at: string
           created_by: string
           credits_used: number | null
+          downloaded_on: string | null
           error: string | null
+          extra_class_types: string[]
           generated_at: string | null
           genre: string
           id: string
@@ -886,20 +925,29 @@ export type Database = {
           model_id: string | null
           next_attempt_at: string | null
           notes: string | null
+          origin: string
+          original_filename: string | null
           prompt: string
           provider: string | null
           provider_plan: string | null
           provider_plan_source: string | null
           provider_request_id: string | null
-          requested_length_seconds: number
+          requested_length_seconds: number | null
           review_status: string
+          rights_confirmation: string | null
+          rights_confirmed_at: string | null
+          rights_confirmed_by: string | null
           segment: string
+          source_url: string | null
           started_at: string | null
           status: string
           storage_path: string | null
-          target_bpm: number
+          target_bpm: number | null
           title: string
           updated_at: string
+          uploaded_at: string | null
+          uploaded_by: string | null
+          uploaded_by_email: string | null
           vocal_mode: string
         }[]
         SetofOptions: {

@@ -14,8 +14,9 @@ import BatchForm from '@/components/workout/BatchForm';
 import TrackLibrary from '@/components/workout/TrackLibrary';
 import SetBuilder from '@/components/workout/SetBuilder';
 import UsagePanel from '@/components/workout/UsagePanel';
+import UploadTab from '@/components/workout/UploadTab';
 
-const TABS = ['generate', 'library', 'sets'];
+const TABS = ['generate', 'upload', 'library', 'sets'];
 
 export default function WorkoutMusicPage() {
   const { isAdmin, loading } = useAdmin();
@@ -135,13 +136,16 @@ export default function WorkoutMusicPage() {
           onValueChange={(value) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('tab', value); return next; }, { replace: true })}
           className="space-y-6"
         >
-          <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:inline-grid">
+          <TabsList className="grid h-auto w-full grid-cols-2 sm:w-auto sm:inline-grid sm:grid-cols-4">
             <TabsTrigger value="generate">Generate</TabsTrigger>
+            <TabsTrigger value="upload">Upload songs</TabsTrigger>
             <TabsTrigger value="library">Library ({tracks.length})</TabsTrigger>
             <TabsTrigger value="sets">Set builder</TabsTrigger>
           </TabsList>
 
           <TabsContent value="generate"><BatchForm configured={configured} tracks={tracks} /></TabsContent>
+          {/* kept mounted so switching tabs never interrupts an upload in progress */}
+          <TabsContent value="upload" forceMount className="data-[state=inactive]:hidden"><UploadTab tracks={tracks} /></TabsContent>
           <TabsContent value="library">
             {tracksQuery.isLoading ? (
               <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading tracks…</p>

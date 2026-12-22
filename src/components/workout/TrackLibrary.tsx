@@ -4,7 +4,7 @@ import { useAudioPlayer } from '@/contexts/AudioContext';
 import { signedWorkoutUrl } from '@/hooks/useWorkout';
 import { useToast } from '@/hooks/use-toast';
 import { CLASS_PRESETS, classLabel } from '@/lib/workout/presets';
-import { SEGMENTS, SEGMENT_LABELS, type WorkoutTrack } from '@/lib/workout/types';
+import { SEGMENTS, SEGMENT_LABELS, suitsClass, trackClasses, type WorkoutTrack } from '@/lib/workout/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -18,7 +18,7 @@ interface Props {
   onReanalyze: (track: WorkoutTrack) => Promise<void>;
 }
 
-const FILTERS = ['class', 'segment', 'genre', 'vocals', 'review', 'status', 'bpmMin', 'bpmMax'];
+const FILTERS = ['class', 'segment', 'genre', 'vocals', 'review', 'status', 'source', 'bpmMin', 'bpmMax'];
 
 export default function TrackLibrary({ tracks, analyzingId, onReanalyze }: Props) {
   const [params, setParams] = useSearchParams();
@@ -36,19 +36,20 @@ export default function TrackLibrary({ tracks, analyzingId, onReanalyze }: Props
   const clear = () =>
     setParams((prev) => { const next = new URLSearchParams(prev); FILTERS.forEach((k) => next.delete(k)); return next; }, { replace: true });
 
-  const classes = useMemo(() => Array.from(new Set([...CLASS_PRESETS.map((p) => p.id), ...tracks.map((t) => t.class_type)])), [tracks]);
+  const classes = useMemo(() => Array.from(new Set([...CLASS_PRESETS.map((p) => p.id), ...tracks.flatMap((t) => trackClasses(t))])), [tracks]);
   const genres = useMemo(() => Array.from(new Set(tracks.map((t) => t.genre))).sort(), [tracks]);
 
   const bpmMin = Number(params.get('bpmMin')) || null;
   const bpmMax = Number(params.get('bpmMax')) || null;
   const filtered = tracks.filter((t) => {
-    const bpm = Number(t.measured_bpm ?? t.target_bpm);
-    return (get('class') === 'all' || t.class_type === get('class'))
+    const bpm = Number(t.measured_bpm ?? t.target_bpm ?? 0);
+    return (get('class') === 'all' || suitsClass(t, get('class')))
       && (get('segment') === 'all' || t.segment === get('segment'))
       && (get('genre') === 'all' || t.genre === get('genre'))
       && (get('vocals') === 'all' || t.vocal_mode === get('vocals'))
       && (get('review') === 'all' || t.review_status === get('review'))
       && (get('status') === 'all' || t.status === get('status'))
+      && (get('source') === 'all' || t.origin === get('source'))
       && (bpmMin == null || bpm >= bpmMin)
       && (bpmMax == null || bpm <= bpmMax);
   });
@@ -88,6 +89,7 @@ export default function TrackLibrary({ tracks, analyzingId, onReanalyze }: Props
           {filter('vocals', 'Vocals', [['instrumental', 'Instrumental'], ['vocals', 'Vocals']])}
           {filter('review', 'Review', [['pending', 'Pending'], ['approved', 'Approved'], ['rejected', 'Rejected']])}
           {filter('status', 'Status', [['draft', 'Draft'], ['queued', 'Queued'], ['generating', 'Generating'], ['ready', 'Ready'], ['failed', 'Failed']])}
+          {filter('source', 'Source', [['generated', 'Generated'], ['uploaded', 'Uploaded']])}
           <div className="space-y-1">
             <Label htmlFor="wm-f-bpm-min" className="text-xs text-muted-foreground">BPM from</Label>
             <Input id="wm-f-bpm-min" type="number" inputMode="numeric" className="h-9" value={params.get('bpmMin') ?? ''} onChange={(e) => set('bpmMin', e.target.value)} />
@@ -106,7 +108,7 @@ export default function TrackLibrary({ tracks, analyzingId, onReanalyze }: Props
 
       {filtered.length === 0 ? (
         <Card><CardContent className="p-8 text-center text-muted-foreground">
-          {tracks.length === 0 ? 'No workout tracks yet. Create a batch in the Generate tab.' : 'No tracks match these filters.'}
+          {tracks.length === 0 ? 'No workout tracks yet. Create a batch in the Generate tab or add your own in Upload songs.' : 'No tracks match these filters.'}
         </CardContent></Card>
       ) : (
         <div className="space-y-3">

@@ -6,7 +6,9 @@ export const DEFAULT_MONTHLY_MINUTES = 62;
 export const MIN_REAL_SAMPLES = 3;
 
 interface UsageTrack {
-  requested_length_seconds: number;
+  /** Uploaded songs never count toward ElevenLabs minutes or the credit rate. */
+  origin?: string | null;
+  requested_length_seconds: number | null;
   actual_duration_seconds?: number | null;
   generated_at?: string | null;
   credits_used?: number | null;
@@ -18,7 +20,7 @@ export function estimateCredits(minutes: number, creditsPerMinute: number): numb
 
 /** Default rate: the average of real per-track costs once at least three exist, else 1591. */
 export function defaultCreditsPerMinute(tracks: UsageTrack[]): { rate: number; samples: number } {
-  const real = tracks.filter((t) => t.credits_used != null && t.credits_used > 0 && t.requested_length_seconds > 0);
+  const real = tracks.filter((t) => t.origin !== 'uploaded' && t.credits_used != null && t.credits_used > 0 && t.requested_length_seconds > 0);
   if (real.length < MIN_REAL_SAMPLES) return { rate: DEFAULT_CREDITS_PER_MINUTE, samples: real.length };
   const credits = real.reduce((sum, t) => sum + (t.credits_used ?? 0), 0);
   const minutes = real.reduce((sum, t) => sum + t.requested_length_seconds, 0) / 60;
@@ -28,10 +30,10 @@ export function defaultCreditsPerMinute(tracks: UsageTrack[]): { rate: number; s
 /** Minutes of music generated in the calendar month of `now` (tracks with generated_at set). */
 export function minutesThisMonth(tracks: UsageTrack[], now: Date = new Date()): number {
   const seconds = tracks.reduce((sum, t) => {
-    if (!t.generated_at) return sum;
+    if (!t.generated_at || t.origin === 'uploaded') return sum;
     const at = new Date(t.generated_at);
     if (at.getFullYear() !== now.getFullYear() || at.getMonth() !== now.getMonth()) return sum;
-    return sum + Number(t.actual_duration_seconds ?? t.requested_length_seconds);
+    return sum + Number(t.actual_duration_seconds ?? t.requested_length_seconds ?? 0);
   }, 0);
   return seconds / 60;
 }

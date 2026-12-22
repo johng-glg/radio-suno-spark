@@ -9,6 +9,7 @@ import { DEFAULT_MONTHLY_MINUTES, creditsRemaining, defaultCreditsPerMinute, min
 export const TRACKS_KEY = ['workout', 'tracks'] as const;
 export const CONFIG_KEY = ['workout', 'config'] as const;
 export const SETTINGS_KEY = ['workout', 'settings'] as const;
+export const SETS_KEY = ['workout', 'sets'] as const;
 export const SUBSCRIPTION_KEY = ['workout', 'subscription'] as const;
 export const WORKOUT_BUCKET = 'workout-audio';
 const MAX_CONCURRENT = 2;
@@ -134,6 +135,32 @@ export async function signedWorkoutUrl(path: string, downloadName?: string): Pro
 }
 
 /**
+ * Stores one file in the private bucket under uploads/, reporting progress from 0 to 1.
+ * Uses a one-time upload link, so the browser can show how far each file is.
+ */
+export async function uploadWorkoutFile(path: string, file: Blob, contentType: string, onProgress: (fraction: number) => void): Promise<void> {
+  const { data, error } = await supabase.storage.from(WORKOUT_BUCKET).createSignedUploadUrl(path);
+  if (error || !data?.signedUrl) throw error ?? new Error('Could not start the upload');
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', data.signedUrl);
+    xhr.setRequestHeader('content-type', contentType);
+    xhr.setRequestHeader('cache-control', 'max-age=3600');
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let message = '';
+      try { const body = JSON.parse(xhr.responseText); message = body.message || body.error || ''; } catch { /* not JSON */ }
+      reject(new Error(message ? `${message} (${xhr.status})` : `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Network error while uploading'));
+    xhr.onabort = () => reject(new Error('Upload was interrupted'));
+    xhr.send(file);
+  });
+}
+
+/**
  * Runs the queue while the page is open: at most two tracks generating at once
  * (the backend enforces the same limit). Paused state survives a reload, and
  * anything still queued is picked up again when the page is reopened.
@@ -206,7 +233,7 @@ export function useBpmAnalyzer(tracks: WorkoutTrack[] | undefined) {
       let query = supabase.from('workout_tracks').update({
         actual_duration_seconds: result.durationSeconds,
         measured_bpm: result.bpm,
-        bpm_source: result.bpm == null ? 'no_beat' : 'estimated',
+        bpm_source: result.source,
       }).eq('id', track.id);
       if (!force) query = query.is('bpm_source', null);
       const { error } = await query;

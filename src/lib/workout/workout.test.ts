@@ -2,7 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { buildDrafts, buildPrompt, spreadBpm, spreadGenres, styleWarning, totalMinutes } from './prompts';
 import { CLASS_PRESETS, defaultBpmRange, MAX_BATCH_TRACKS } from './presets';
 import { checkBatch, creditsRemaining, defaultCreditsPerMinute, estimateCredits, minutesThisMonth } from './usage';
-import { correctToTarget, estimateTempo, isOffTarget, tapTempo } from './bpm';
+import { correctToTarget, estimateTempo, isOffTarget, resolveBpm, tapTempo } from './bpm';
+import { SYNTH_RATE, ambientPad, denseRock, fourOnFloor, swungHipHop } from './drumSynth';
+import { RIGHTS_STATEMENT, buildUploadRow, checkFile, findDuplicates, guessFromFileName, runPool, titleFromFileName, uploadProblems, type UploadDetails } from './upload';
+import { suitsClass } from './types';
 import { buildSet, segmentTargets, setToCsv } from './setBuilder';
 import type { WorkoutTrack } from './types';
 
@@ -78,6 +81,12 @@ describe('credits and monthly minutes', () => {
     ];
     expect(minutesThisMonth(tracks, now)).toBe(6.5);
   });
+  it('never counts uploaded songs toward the monthly minutes or the credit rate', () => {
+    const now = new Date(2026, 11, 22);
+    const uploaded = t({ origin: 'uploaded', requested_length_seconds: null, actual_duration_seconds: 240, generated_at: new Date(2026, 11, 21).toISOString(), credits_used: 9000 });
+    expect(minutesThisMonth([uploaded], now)).toBe(0);
+    expect(defaultCreditsPerMinute([uploaded, uploaded, uploaded])).toEqual({ rate: 1591, samples: 0 });
+  });
   it('blocks a batch only when it is known to exceed the credits left', () => {
     const batch = { minutes: 10.5, credits: 16706, monthMinutes: 21, monthLimit: 62 };
     expect(creditsRemaining(90000, 100000)).toBe(10000);
@@ -107,6 +116,9 @@ describe('bpm', () => {
     expect(tapTempo([0, 500, 1000])).toBeNull();
     expect(tapTempo([0, 500, 1000, 1500])).toBe(120);
   });
+  it('flags nothing when a track has no target BPM', () => {
+    expect(isOffTarget(140, null)).toBe(false);
+  });
   it('estimates a click track tempo and reports no beat for silence', () => {
     const sr = 11025;
     const make = (bpm: number) => {
@@ -122,12 +134,41 @@ describe('bpm', () => {
     expect(Math.abs(correctToTarget(estimateTempo(make(64), sr)!.bpm, 64) - 64)).toBeLessThan(1.5);
     expect(estimateTempo(new Float32Array(sr * 20), sr)).toBeNull();
   });
+  it('reads swung hip-hop with off-beat kicks at 92 BPM', () => {
+    const tempo = estimateTempo(swungHipHop(92, 60), SYNTH_RATE)!;
+    expect(tempo.confidence).toBe('high');
+    expect(Math.abs(resolveBpm(tempo, 92).bpm! - 92)).toBeLessThan(1);
+    expect(Math.abs(resolveBpm(estimateTempo(swungHipHop(86, 60), SYNTH_RATE), 86).bpm! - 86)).toBeLessThan(1);
+  });
+  it('reads a dense backbeat rock mix at 128 BPM', () => {
+    const tempo = estimateTempo(denseRock(128, 60), SYNTH_RATE)!;
+    expect(tempo.confidence).toBe('high');
+    expect(tempo.windows).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(resolveBpm(tempo, 128).bpm! - 128)).toBeLessThan(1);
+  });
+  it('corrects half and double time only when there is a target', () => {
+    const tempo = estimateTempo(fourOnFloor(64, 60), SYNTH_RATE);
+    expect(Math.abs(resolveBpm(tempo, 64).bpm! - 64)).toBeLessThan(1);
+    expect(Math.abs(resolveBpm(tempo, null).bpm! - 128)).toBeLessThan(1); // raw estimate, half/double buttons on the page
+    expect(resolveBpm(tempo, null).source).toBe('estimated');
+  });
+  it('gives no firm number when parts of the song disagree', () => {
+    const mixed = new Float32Array(SYNTH_RATE * 80);
+    mixed.set(fourOnFloor(100, 40));
+    mixed.set(denseRock(127, 40), SYNTH_RATE * 40);
+    const tempo = estimateTempo(mixed, SYNTH_RATE)!;
+    expect(tempo.confidence).toBe('low');
+    expect(resolveBpm(tempo, 100)).toEqual({ bpm: null, source: 'low_confidence' });
+  });
+  it('reports no beat for beatless ambient material', () => {
+    expect(resolveBpm(estimateTempo(ambientPad(60), SYNTH_RATE), 70)).toEqual({ bpm: null, source: 'no_beat' });
+  });
 });
 
 const track = (id: string, segment: string, over: Partial<WorkoutTrack> = {}): WorkoutTrack => ({
   id, batch_id: 'b', title: id, class_type: 'step', segment, genre: 'afro house', target_bpm: 120, measured_bpm: null, bpm_source: null,
   vocal_mode: 'instrumental', requested_length_seconds: 210, actual_duration_seconds: null, prompt: '', status: 'ready',
-  review_status: 'approved', error: null, attempts: 1, storage_path: `${id}.mp3`, notes: null, provider: 'elevenlabs', model_id: 'music_v2_5',
+  origin: 'generated', extra_class_types: [], review_status: 'approved', error: null, attempts: 1, storage_path: `${id}.mp3`, notes: null, provider: 'elevenlabs', model_id: 'music_v2_5',
   provider_plan: null, provider_plan_source: null, credits_used: null, provider_request_id: 'req', generated_at: null, started_at: null, next_attempt_at: null, created_by: 'u',
   created_at: '', updated_at: '', ...over,
 } as WorkoutTrack);
@@ -158,8 +199,107 @@ describe('set builder', () => {
   });
   it('exports the rights log in the CSV', () => {
     const csv = setToCsv([{ track: track('m1', 'main', { title: 'A, "B"' }), segment: 'main' }]);
-    expect(csv.split('\n')[0]).toContain('provider,model_id,provider_plan,provider_request_id,provider_plan_source,credits_used');
+    expect(csv.split('\n')[0]).toContain('origin,provider,model_id,provider_plan,provider_request_id,provider_plan_source,credits_used');
     expect(csv).toContain('"A, ""B"""');
-    expect(csv).toContain('elevenlabs,music_v2_5');
+    expect(csv).toContain('generated,elevenlabs,music_v2_5');
+  });
+  it('uses a track for the extra classes it is tagged with', () => {
+    const tagged = track('tagged', 'main', { class_type: 'dance cardio', extra_class_types: ['step'] });
+    expect(suitsClass(tagged, 'step')).toBe(true);
+    expect(suitsClass(tagged, 'gentle yoga')).toBe(false);
+    expect(buildSet([tagged], 'step', 15).items.map((i) => i.track.id)).toEqual(['tagged']);
+    expect(buildSet([tagged], 'dance cardio', 15).items).toHaveLength(1);
+    expect(buildSet([tagged], 'gentle yoga', 15).items).toHaveLength(0);
+  });
+  it('fills sets from uploaded songs with no target BPM or batch', () => {
+    const up = track('up', 'main', { origin: 'uploaded', batch_id: null, target_bpm: null, requested_length_seconds: null, actual_duration_seconds: 185 });
+    const { items, missing } = buildSet([up], 'step', 15);
+    expect(items).toHaveLength(1);
+    expect(missing.main).toBe(540 - 185); // counted with its real length
+  });
+  it('exports the Suno rights log for uploaded songs', () => {
+    const up = track('up', 'main', {
+      origin: 'uploaded', provider: 'suno', provider_plan: 'Premier', model_id: 'v4.5', source_url: 'https://suno.com/song/abc',
+      downloaded_on: '2026-12-22', original_filename: 'Song 120bpm.mp3', uploaded_by: 'u1', uploaded_by_email: 'a@b.c',
+      uploaded_at: '2026-12-22T10:00:00Z', rights_confirmation: RIGHTS_STATEMENT, rights_confirmed_by: 'u1', rights_confirmed_at: '2026-12-22T10:00:00Z',
+    });
+    const [header, row] = setToCsv([{ track: up, segment: 'main' }]).split('\n');
+    expect(header).toContain('source_url,downloaded_on,original_filename,uploaded_by,uploaded_by_email,uploaded_at,rights_confirmation,rights_confirmed_by,rights_confirmed_at');
+    expect(row).toContain('uploaded,suno,v4.5,Premier');
+    expect(row).toContain('https://suno.com/song/abc,2026-12-22,Song 120bpm.mp3,u1,a@b.c');
+    expect(row).toContain(RIGHTS_STATEMENT);
+  });
+});
+
+describe('uploads', () => {
+  const details: UploadDetails = {
+    title: ' Country Line ', classType: 'step', extraClasses: ['dance cardio', 'step'], segment: 'main', genre: 'Country Rock', vocalMode: 'vocals',
+    targetBpm: '', sunoLink: '', notes: '', plan: 'Pro', planOther: '', model: '', downloadedOn: '2026-12-22',
+  };
+  const stored = { path: 'uploads/x.mp3', fileName: 'Country Line.mp3', hash: 'abc', durationSeconds: 201.4, tempo: null };
+
+  it('accepts MP3, WAV and M4A and rejects other types and files over the bucket limit', () => {
+    expect(checkFile({ name: 'a.MP3', size: 1000 })).toBeNull();
+    expect(checkFile({ name: 'a.wav', size: 1000 })).toBeNull();
+    expect(checkFile({ name: 'a.m4a', size: 50 * 1024 * 1024 })).toBeNull();
+    expect(checkFile({ name: 'a.flac', size: 1000 })).toContain('.flac files are not accepted');
+    expect(checkFile({ name: 'notes', size: 1000 })).toContain('not accepted');
+    expect(checkFile({ name: 'a.wav', size: 50 * 1024 * 1024 + 1 })).toContain('over the 50 MB limit');
+  });
+  it('prefills the title, a BPM and a genre from the file name', () => {
+    expect(titleFromFileName('Sunny_Day_Groove (1).mp3')).toBe('Sunny Day Groove');
+    const genres = ['rock', 'country rock', 'hip-hop'];
+    expect(guessFromFileName('Dusty Road - Country Rock 128bpm.mp3', genres)).toEqual({ bpm: 128, genre: 'country rock' });
+    expect(guessFromFileName('boom_bap_hip_hop_92 BPM.wav', genres)).toEqual({ bpm: 92, genre: 'hip-hop' });
+    expect(guessFromFileName('Track 12.mp3', genres)).toEqual({ bpm: null, genre: null });
+    expect(guessFromFileName('Crockery 999bpm.mp3', genres)).toEqual({ bpm: null, genre: null });
+  });
+  it('flags the same file content in the library or twice in one selection', () => {
+    const dupes = findDuplicates(
+      [{ id: '1', hash: 'h1', name: 'a.mp3' }, { id: '2', hash: 'h2', name: 'b.mp3' }, { id: '3', hash: 'h2', name: 'c.mp3' }, { id: '4', hash: null, name: 'd.mp3' }],
+      [{ content_hash: 'h1', title: 'Already here' }, { content_hash: null, title: 'Generated' }],
+    );
+    expect(Object.keys(dupes)).toEqual(['1', '3']);
+    expect(dupes['1']).toContain('Already here');
+    expect(dupes['3']).toContain('b.mp3');
+  });
+  it('uploads at most 3 at a time and one failure does not stop the rest', async () => {
+    let active = 0;
+    let peak = 0;
+    const done: number[] = [];
+    await runPool([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      active++; peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      if (n === 2) throw new Error('bad file');
+      done.push(n);
+    });
+    expect(peak).toBe(3);
+    expect(done.sort()).toEqual([1, 3, 4, 5, 6, 7]);
+  });
+  it('saves an uploaded song as ready, pending review, outside any generation batch', () => {
+    const row = buildUploadRow(details, stored);
+    expect(row).toMatchObject({
+      origin: 'uploaded', batch_id: null, status: 'ready', review_status: 'pending', provider: 'suno', provider_plan: 'Pro',
+      provider_plan_source: 'manual', title: 'Country Line', genre: 'country rock', target_bpm: null, extra_class_types: ['dance cardio'],
+      storage_path: 'uploads/x.mp3', original_filename: 'Country Line.mp3', content_hash: 'abc', actual_duration_seconds: 201.4,
+      rights_confirmation: RIGHTS_STATEMENT, downloaded_on: '2026-12-22', bpm_source: 'no_beat',
+    });
+  });
+  it('keeps the raw estimate without a target and corrects toward one when given', () => {
+    const tempo = { bpm: 128, confidence: 'high' as const, agreement: 1, strength: 1, windows: 6 };
+    expect(buildUploadRow(details, { ...stored, tempo })).toMatchObject({ target_bpm: null, measured_bpm: 128, bpm_source: 'estimated' });
+    expect(buildUploadRow({ ...details, targetBpm: '64' }, { ...stored, tempo })).toMatchObject({ target_bpm: 64, measured_bpm: 64 });
+    expect(buildUploadRow(details, { ...stored, tempo: { ...tempo, confidence: 'low' } })).toMatchObject({ measured_bpm: null, bpm_source: 'low_confidence' });
+    expect(buildUploadRow(details, { ...stored, tempo: undefined })).toMatchObject({ measured_bpm: null, bpm_source: null });
+  });
+  it('requires a Suno plan and a genre before saving', () => {
+    expect(uploadProblems(details)).toEqual([]);
+    expect(uploadProblems({ ...details, plan: '' })).toEqual(['Suno plan']);
+    expect(uploadProblems({ ...details, plan: 'other', planOther: ' ' })).toEqual(['Suno plan']);
+    expect(uploadProblems({ ...details, plan: 'other', planOther: 'Pro (annual)' })).toEqual([]);
+    expect(uploadProblems({ ...details, genre: '' })).toEqual(['genre']);
+    expect(uploadProblems({ ...details, targetBpm: '500' })).toHaveLength(1);
+    expect(uploadProblems({ ...details, sunoLink: 'suno.com/x' })).toHaveLength(1);
   });
 });
