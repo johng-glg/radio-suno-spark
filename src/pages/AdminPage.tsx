@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAdmin } from '@/hooks/useAdmin';
 import { useMusicGeneration } from '@/hooks/useMusicGeneration';
 import { supabase } from '@/integrations/supabase/client';
@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { Users, Music, AlertTriangle, TrendingUp, Settings, RefreshCw, Eye, Filter, Heart, X, Loader2, Plus, Play } from 'lucide-react';
+import { Users, Music, AlertTriangle, TrendingUp, Settings, RefreshCw, Eye, Filter, Heart, X, Loader2, Plus, Play, Dumbbell } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Switch } from '@/components/ui/switch';
@@ -517,6 +517,12 @@ export default function AdminPage() {
               <p className="text-muted-foreground">Manage your music generation platform</p>
             </div>
             <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/admin/workout-music" className="flex items-center gap-2">
+                  <Dumbbell className="h-4 w-4" />
+                  Workout Music
+                </Link>
+              </Button>
               <Button
                 variant="outline"
                 size="sm"

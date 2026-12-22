@@ -536,6 +536,228 @@ export type Database = {
         }
         Relationships: []
       }
+      workout_batches: {
+        Row: {
+          bpm_max: number
+          bpm_min: number
+          class_type: string
+          created_at: string
+          created_by: string
+          extra_direction: string | null
+          genres: string[]
+          id: string
+          length_seconds: number
+          name: string
+          quantity: number
+          segment: string
+          vocal_mode: string
+        }
+        ComputedFields: never
+        Insert: {
+          bpm_max: number
+          bpm_min: number
+          class_type: string
+          created_at?: string
+          created_by?: string
+          extra_direction?: string | null
+          genres?: string[]
+          id?: string
+          length_seconds?: number
+          name: string
+          quantity?: number
+          segment?: string
+          vocal_mode?: string
+        }
+        Update: {
+          bpm_max?: number
+          bpm_min?: number
+          class_type?: string
+          created_at?: string
+          created_by?: string
+          extra_direction?: string | null
+          genres?: string[]
+          id?: string
+          length_seconds?: number
+          name?: string
+          quantity?: number
+          segment?: string
+          vocal_mode?: string
+        }
+        Relationships: []
+      }
+      workout_set_tracks: {
+        Row: {
+          id: string
+          position: number
+          segment: string
+          set_id: string
+          track_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          position: number
+          segment?: string
+          set_id: string
+          track_id: string
+        }
+        Update: {
+          id?: string
+          position?: number
+          segment?: string
+          set_id?: string
+          track_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_set_tracks_set_id_fkey"
+            columns: ["set_id"]
+            isOneToOne: false
+            referencedRelation: "workout_sets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workout_set_tracks_track_id_fkey"
+            columns: ["track_id"]
+            isOneToOne: false
+            referencedRelation: "workout_tracks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workout_sets: {
+        Row: {
+          class_type: string
+          created_at: string
+          created_by: string
+          id: string
+          name: string
+          target_minutes: number
+        }
+        ComputedFields: never
+        Insert: {
+          class_type: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          name: string
+          target_minutes: number
+        }
+        Update: {
+          class_type?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          name?: string
+          target_minutes?: number
+        }
+        Relationships: []
+      }
+      workout_tracks: {
+        Row: {
+          actual_duration_seconds: number | null
+          attempts: number
+          batch_id: string
+          bpm_source: string | null
+          class_type: string
+          created_at: string
+          created_by: string
+          error: string | null
+          generated_at: string | null
+          genre: string
+          id: string
+          measured_bpm: number | null
+          model_id: string | null
+          next_attempt_at: string | null
+          notes: string | null
+          prompt: string
+          provider: string | null
+          provider_plan: string | null
+          provider_request_id: string | null
+          requested_length_seconds: number
+          review_status: string
+          segment: string
+          started_at: string | null
+          status: string
+          storage_path: string | null
+          target_bpm: number
+          title: string
+          updated_at: string
+          vocal_mode: string
+        }
+        ComputedFields: never
+        Insert: {
+          actual_duration_seconds?: number | null
+          attempts?: number
+          batch_id: string
+          bpm_source?: string | null
+          class_type: string
+          created_at?: string
+          created_by?: string
+          error?: string | null
+          generated_at?: string | null
+          genre: string
+          id?: string
+          measured_bpm?: number | null
+          model_id?: string | null
+          next_attempt_at?: string | null
+          notes?: string | null
+          prompt: string
+          provider?: string | null
+          provider_plan?: string | null
+          provider_request_id?: string | null
+          requested_length_seconds: number
+          review_status?: string
+          segment?: string
+          started_at?: string | null
+          status?: string
+          storage_path?: string | null
+          target_bpm: number
+          title: string
+          updated_at?: string
+          vocal_mode?: string
+        }
+        Update: {
+          actual_duration_seconds?: number | null
+          attempts?: number
+          batch_id?: string
+          bpm_source?: string | null
+          class_type?: string
+          created_at?: string
+          created_by?: string
+          error?: string | null
+          generated_at?: string | null
+          genre?: string
+          id?: string
+          measured_bpm?: number | null
+          model_id?: string | null
+          next_attempt_at?: string | null
+          notes?: string | null
+          prompt?: string
+          provider?: string | null
+          provider_plan?: string | null
+          provider_request_id?: string | null
+          requested_length_seconds?: number
+          review_status?: string
+          segment?: string
+          started_at?: string | null
+          status?: string
+          storage_path?: string | null
+          target_bpm?: number
+          title?: string
+          updated_at?: string
+          vocal_mode?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workout_tracks_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "workout_batches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -614,6 +836,47 @@ export type Database = {
         Args: { _song_id: string; _user_id?: string }
         Returns: undefined
       }
+      workout_claim_track: {
+        Args: { p_max_concurrent?: number; p_track?: string }
+        Returns: {
+          actual_duration_seconds: number | null
+          attempts: number
+          batch_id: string
+          bpm_source: string | null
+          class_type: string
+          created_at: string
+          created_by: string
+          error: string | null
+          generated_at: string | null
+          genre: string
+          id: string
+          measured_bpm: number | null
+          model_id: string | null
+          next_attempt_at: string | null
+          notes: string | null
+          prompt: string
+          provider: string | null
+          provider_plan: string | null
+          provider_request_id: string | null
+          requested_length_seconds: number
+          review_status: string
+          segment: string
+          started_at: string | null
+          status: string
+          storage_path: string | null
+          target_bpm: number
+          title: string
+          updated_at: string
+          vocal_mode: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "workout_tracks"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      workout_sweep_stuck: { Args: Record<PropertyKey, never>; Returns: number }
     }
     Enums: {
       app_role: "admin" | "user"
