@@ -80,10 +80,11 @@ const csvCell = (v: unknown) => {
 /** One row per track, in order, with the rights-log fields. */
 export function setToCsv(items: SetItem[]): string {
   const header = ['position', 'segment', 'track', 'genre', 'vocals', 'target_bpm', 'measured_bpm', 'bpm_source', 'duration_seconds',
-    'provider', 'model_id', 'provider_plan', 'provider_request_id', 'generated_at', 'track_id'];
+    'provider', 'model_id', 'provider_plan', 'provider_request_id', 'provider_plan_source', 'credits_used', 'generated_at', 'track_id'];
   const rows = items.map((i, idx) => [
     idx + 1, i.segment, i.track.title, i.track.genre, i.track.vocal_mode, i.track.target_bpm, i.track.measured_bpm, i.track.bpm_source,
-    trackSeconds(i.track), i.track.provider, i.track.model_id, i.track.provider_plan, i.track.provider_request_id, i.track.generated_at, i.track.id,
+    trackSeconds(i.track), i.track.provider, i.track.model_id, i.track.provider_plan, i.track.provider_request_id,
+    i.track.provider_plan_source, i.track.credits_used, i.track.generated_at, i.track.id,
   ]);
   return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
 }

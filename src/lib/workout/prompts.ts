@@ -123,7 +123,3 @@ export function styleWarning(text: string | null | undefined): string | null {
 export function totalMinutes(tracks: Array<{ requested_length_seconds: number }>): number {
   return tracks.reduce((sum, t) => sum + t.requested_length_seconds, 0) / 60;
 }
-
-export function estimateCost(minutes: number, costPerMinute: number): number {
-  return Math.round(minutes * costPerMinute * 100) / 100;
-}

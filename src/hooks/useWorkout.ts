@@ -4,12 +4,21 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import type { WorkoutTrack } from '@/lib/workout/types';
 import { analyzeAudio } from '@/lib/workout/bpm';
+import { DEFAULT_MONTHLY_MINUTES, creditsRemaining, defaultCreditsPerMinute, minutesThisMonth } from '@/lib/workout/usage';
 
 export const TRACKS_KEY = ['workout', 'tracks'] as const;
 export const CONFIG_KEY = ['workout', 'config'] as const;
+export const SETTINGS_KEY = ['workout', 'settings'] as const;
+export const SUBSCRIPTION_KEY = ['workout', 'subscription'] as const;
 export const WORKOUT_BUCKET = 'workout-audio';
 const MAX_CONCURRENT = 2;
 const PAUSE_KEY = 'workout:queue-paused';
+
+type SettingsUpdate = Database['public']['Tables']['workout_settings']['Update'];
+
+export type WorkoutSubscription =
+  | { ok: true; tier: string | null; used_credits: number | null; credit_limit: number | null; reset_date: string | null }
+  | { ok: false; status: number | null; message: string; missing_permission: string | null };
 
 type TrackUpdate = Database['public']['Tables']['workout_tracks']['Update'];
 
@@ -41,6 +50,69 @@ export function useWorkoutConfig(enabled: boolean) {
       return { configured: Boolean(data?.configured) };
     },
   });
+}
+
+/** Shared admin settings: credits per minute, monthly minute limit and the plan set by hand. */
+export function useWorkoutSettings(enabled = true) {
+  return useQuery({
+    queryKey: SETTINGS_KEY,
+    enabled,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('workout_settings').select('*').maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export function useUpdateSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: SettingsUpdate) => {
+      const { error } = await supabase.from('workout_settings').upsert({ id: true, ...patch });
+      if (error) throw error;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: SETTINGS_KEY }),
+  });
+}
+
+/** Plan and credit balance on the ElevenLabs account, read by the backend. Null when no key is set. */
+export function useWorkoutSubscription(enabled: boolean) {
+  return useQuery({
+    queryKey: SUBSCRIPTION_KEY,
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke('workout-generate-track', { body: { action: 'subscription' } });
+      if (error) throw error;
+      return (data?.subscription ?? null) as WorkoutSubscription | null;
+    },
+  });
+}
+
+/** Everything the cost estimate needs: rate, balance and this month's minutes. */
+export function useWorkoutUsage(tracks: WorkoutTrack[] | undefined, configured: boolean) {
+  const settings = useWorkoutSettings();
+  const subscription = useWorkoutSubscription(configured);
+  const list = tracks ?? [];
+  const measured = defaultCreditsPerMinute(list);
+  const saved = Number(settings.data?.credits_per_minute);
+  const sub = subscription.data;
+  const remaining = sub?.ok && sub.used_credits != null && sub.credit_limit != null
+    ? creditsRemaining(sub.used_credits, sub.credit_limit) : null;
+  return {
+    settings,
+    subscription,
+    rate: saved > 0 ? saved : measured.rate,
+    rateIsCustom: saved > 0,
+    defaultRate: measured.rate,
+    realSamples: measured.samples,
+    remainingCredits: remaining,
+    monthMinutes: minutesThisMonth(list),
+    monthLimit: Number(settings.data?.monthly_minute_limit) > 0 ? Number(settings.data?.monthly_minute_limit) : DEFAULT_MONTHLY_MINUTES,
+    fallbackPlan: settings.data?.fallback_plan ?? '',
+  };
 }
 
 export function useUpdateTrack() {

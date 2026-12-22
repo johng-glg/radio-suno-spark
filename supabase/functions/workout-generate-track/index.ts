@@ -14,24 +14,75 @@ const MAX_CONCURRENT = 2;
 const REQUEST_TIMEOUT_MS = 380_000;
 
 const BodySchema = z.object({
-  action: z.enum(['status', 'generate']),
+  action: z.enum(['status', 'generate', 'subscription']),
   track_id: z.string().uuid().optional(),
 });
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
-async function providerPlan(apiKey: string): Promise<string | null> {
+const SUBSCRIPTION_URL = 'https://api.elevenlabs.io/v1/user/subscription';
+// Headers ElevenLabs may use to report what a generation cost. Stored per track when present.
+const CREDIT_HEADERS = ['character-cost', 'x-character-cost', 'credits-used', 'x-credits-used', 'credit-cost', 'x-credit-cost'];
+
+type Subscription =
+  | { ok: true; tier: string | null; used_credits: number | null; credit_limit: number | null; reset_date: string | null }
+  | { ok: false; status: number | null; message: string; missing_permission: string | null };
+
+/**
+ * Reads the account's plan and credit balance. Never throws and never returns the key:
+ * a failure comes back as the HTTP status and ElevenLabs' own message.
+ */
+async function readSubscription(apiKey: string): Promise<Subscription> {
+  const clean = (text: string) => text.replaceAll(apiKey, '[redacted]').slice(0, 500);
   try {
-    const res = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
-      headers: { 'xi-api-key': apiKey },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return typeof data?.tier === 'string' ? data.tier : null;
+    const res = await fetch(SUBSCRIPTION_URL, { headers: { 'xi-api-key': apiKey }, signal: AbortSignal.timeout(8000) });
+    const text = await res.text();
+    // deno-lint-ignore no-explicit-any
+    let data: any = null;
+    try { data = JSON.parse(text); } catch { /* not JSON */ }
+    if (!res.ok) {
+      const detail = data?.detail;
+      const raw = typeof detail === 'string' ? detail : detail?.message ?? data?.message ?? text ?? res.statusText;
+      const message = clean(typeof raw === 'string' ? raw : JSON.stringify(raw));
+      return { ok: false, status: res.status, message, missing_permission: message.match(/missing the permission (\w+)/)?.[1] ?? null };
+    }
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const reset = num(data?.next_character_count_reset_unix);
+    return {
+      ok: true,
+      tier: typeof data?.tier === 'string' ? data.tier : null,
+      used_credits: num(data?.character_count),
+      credit_limit: num(data?.character_limit),
+      reset_date: reset ? new Date(reset * 1000).toISOString() : null,
+    };
+  } catch (error) {
+    return { ok: false, status: null, message: clean(error instanceof Error ? error.message : String(error)), missing_permission: null };
+  }
+}
+
+function creditsFromHeaders(headers: Headers): number | null {
+  for (const name of CREDIT_HEADERS) {
+    const value = Number(headers.get(name));
+    if (headers.get(name) != null && Number.isFinite(value) && value >= 0) return Math.round(value);
+  }
+  return null;
+}
+
+/**
+ * Plan for the rights log. Runs after the music is already made, so nothing here can fail a
+ * track or cause a second billed request: an unreadable plan falls back to the plan set by hand.
+ */
+// deno-lint-ignore no-explicit-any
+async function resolvePlan(admin: any, lookup: Promise<Subscription>): Promise<{ plan: string | null; source: 'api' | 'manual' | null }> {
+  try {
+    const sub = await lookup;
+    if (sub.ok && sub.tier) return { plan: sub.tier, source: 'api' };
+    const { data } = await admin.from('workout_settings').select('fallback_plan').maybeSingle();
+    const fallback = typeof data?.fallback_plan === 'string' ? data.fallback_plan.trim() : '';
+    return fallback ? { plan: fallback, source: 'manual' } : { plan: null, source: null };
   } catch {
-    return null;
+    return { plan: null, source: null };
   }
 }
 
@@ -52,7 +103,8 @@ async function generate(admin: any, track: any, apiKey: string) {
     admin.from('workout_tracks').update({ status: 'failed', error }).eq('id', track.id);
 
   try {
-    const plan = await providerPlan(apiKey);
+    // Starts alongside the music request; it never rejects and never delays or blocks the track.
+    const planLookup = readSubscription(apiKey);
     const res = await fetch(MUSIC_URL, {
       method: 'POST',
       headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
@@ -85,6 +137,9 @@ async function generate(admin: any, track: any, apiKey: string) {
     }
 
     const requestId = res.headers.get('request-id') ?? res.headers.get('x-request-id') ?? res.headers.get('song-id');
+    const creditsUsed = creditsFromHeaders(res.headers);
+    // Header names only (no values) so the cost header can be identified if ElevenLabs renames it.
+    console.log('workout music response headers:', [...res.headers.keys()].join(', '));
     const contentType = res.headers.get('content-type')?.split(';')[0] || 'audio/mpeg';
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength < 1024) {
@@ -101,6 +156,7 @@ async function generate(admin: any, track: any, apiKey: string) {
       return;
     }
 
+    const { plan, source } = await resolvePlan(admin, planLookup);
     await admin.from('workout_tracks').update({
       status: 'ready',
       error: null,
@@ -108,6 +164,8 @@ async function generate(admin: any, track: any, apiKey: string) {
       provider: 'elevenlabs',
       model_id: MODEL_ID,
       provider_plan: plan,
+      provider_plan_source: source,
+      credits_used: creditsUsed,
       provider_request_id: requestId,
       generated_at: new Date().toISOString(),
     }).eq('id', track.id);
@@ -151,6 +209,12 @@ Deno.serve(async (req) => {
     if (action === 'status') {
       const { data: swept } = await admin.rpc('workout_sweep_stuck');
       return json({ configured, swept: swept ?? 0 });
+    }
+
+    if (action === 'subscription') {
+      if (!apiKey) return json({ configured: false, subscription: null });
+      // Only tier, used credits, credit limit and reset date leave this function.
+      return json({ configured: true, subscription: await readSubscription(apiKey) });
     }
 
     if (!apiKey) return json({ configured: false, claimed: false, error: 'ElevenLabs key not configured' });

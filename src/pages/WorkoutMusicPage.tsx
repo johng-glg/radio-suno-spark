@@ -13,6 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import BatchForm from '@/components/workout/BatchForm';
 import TrackLibrary from '@/components/workout/TrackLibrary';
 import SetBuilder from '@/components/workout/SetBuilder';
+import UsagePanel from '@/components/workout/UsagePanel';
 
 const TABS = ['generate', 'library', 'sets'];
 
@@ -127,6 +128,8 @@ export default function WorkoutMusicPage() {
           </CardContent>
         </Card>
 
+        <UsagePanel tracks={tracks} configured={configured} />
+
         <Tabs
           value={tab}
           onValueChange={(value) => setParams((prev) => { const next = new URLSearchParams(prev); next.set('tab', value); return next; }, { replace: true })}
@@ -138,7 +141,7 @@ export default function WorkoutMusicPage() {
             <TabsTrigger value="sets">Set builder</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="generate"><BatchForm configured={configured} /></TabsContent>
+          <TabsContent value="generate"><BatchForm configured={configured} tracks={tracks} /></TabsContent>
           <TabsContent value="library">
             {tracksQuery.isLoading ? (
               <p className="text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading tracks…</p>

@@ -653,6 +653,31 @@ export type Database = {
         }
         Relationships: []
       }
+      workout_settings: {
+        Row: {
+          credits_per_minute: number | null
+          fallback_plan: string | null
+          id: boolean
+          monthly_minute_limit: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          credits_per_minute?: number | null
+          fallback_plan?: string | null
+          id?: boolean
+          monthly_minute_limit?: number
+          updated_at?: string
+        }
+        Update: {
+          credits_per_minute?: number | null
+          fallback_plan?: string | null
+          id?: boolean
+          monthly_minute_limit?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       workout_tracks: {
         Row: {
           actual_duration_seconds: number | null
@@ -662,6 +687,7 @@ export type Database = {
           class_type: string
           created_at: string
           created_by: string
+          credits_used: number | null
           error: string | null
           generated_at: string | null
           genre: string
@@ -673,6 +699,7 @@ export type Database = {
           prompt: string
           provider: string | null
           provider_plan: string | null
+          provider_plan_source: string | null
           provider_request_id: string | null
           requested_length_seconds: number
           review_status: string
@@ -694,6 +721,7 @@ export type Database = {
           class_type: string
           created_at?: string
           created_by?: string
+          credits_used?: number | null
           error?: string | null
           generated_at?: string | null
           genre: string
@@ -705,6 +733,7 @@ export type Database = {
           prompt: string
           provider?: string | null
           provider_plan?: string | null
+          provider_plan_source?: string | null
           provider_request_id?: string | null
           requested_length_seconds: number
           review_status?: string
@@ -725,6 +754,7 @@ export type Database = {
           class_type?: string
           created_at?: string
           created_by?: string
+          credits_used?: number | null
           error?: string | null
           generated_at?: string | null
           genre?: string
@@ -736,6 +766,7 @@ export type Database = {
           prompt?: string
           provider?: string | null
           provider_plan?: string | null
+          provider_plan_source?: string | null
           provider_request_id?: string | null
           requested_length_seconds?: number
           review_status?: string
@@ -846,6 +877,7 @@ export type Database = {
           class_type: string
           created_at: string
           created_by: string
+          credits_used: number | null
           error: string | null
           generated_at: string | null
           genre: string
@@ -857,6 +889,7 @@ export type Database = {
           prompt: string
           provider: string | null
           provider_plan: string | null
+          provider_plan_source: string | null
           provider_request_id: string | null
           requested_length_seconds: number
           review_status: string

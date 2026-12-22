@@ -1,7 +1,5 @@
 import type { Segment } from './types';
 
-/** Estimated provider price per generated minute, in dollars. Editable on the page. */
-export const DEFAULT_COST_PER_MINUTE = 0.15;
 /** Hard cap per batch — also enforced in the database. */
 export const MAX_BATCH_TRACKS = 20;
 export const DEFAULT_LENGTH_SECONDS = 210;

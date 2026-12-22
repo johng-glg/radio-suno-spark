@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Plus, Sparkles } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { TRACKS_KEY } from '@/hooks/useWorkout';
+import { TRACKS_KEY, useUpdateSettings, useWorkoutUsage } from '@/hooks/useWorkout';
 import { useToast } from '@/hooks/use-toast';
 import {
-  CLASS_PRESETS, DEFAULT_COST_PER_MINUTE, DEFAULT_LENGTH_SECONDS, DEFAULT_QUANTITY, MAX_BATCH_TRACKS,
+  CLASS_PRESETS, DEFAULT_LENGTH_SECONDS, DEFAULT_QUANTITY, MAX_BATCH_TRACKS,
   classLabel, defaultBpmRange, getPreset,
 } from '@/lib/workout/presets';
-import { buildDrafts, estimateCost, styleWarning, totalMinutes, type DraftTrack } from '@/lib/workout/prompts';
-import { SEGMENTS, SEGMENT_LABELS, type Segment, type VocalMode } from '@/lib/workout/types';
+import { buildDrafts, styleWarning, totalMinutes, type DraftTrack } from '@/lib/workout/prompts';
+import { checkBatch, estimateCredits } from '@/lib/workout/usage';
+import { SEGMENTS, SEGMENT_LABELS, type Segment, type VocalMode, type WorkoutTrack } from '@/lib/workout/types';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -23,10 +24,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
-const RATE_KEY = 'workout:cost-per-minute';
 const first = CLASS_PRESETS[0];
 
-export default function BatchForm({ configured }: { configured: boolean }) {
+export default function BatchForm({ configured, tracks }: { configured: boolean; tracks: WorkoutTrack[] }) {
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -44,10 +44,10 @@ export default function BatchForm({ configured }: { configured: boolean }) {
   const [extra, setExtra] = useState('');
   const [drafts, setDrafts] = useState<DraftTrack[] | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [rate, setRate] = useState(() => {
-    const saved = Number(localStorage.getItem(RATE_KEY));
-    return saved > 0 ? saved : DEFAULT_COST_PER_MINUTE;
-  });
+  const usage = useWorkoutUsage(tracks, configured);
+  const saveSettings = useUpdateSettings();
+  // what is being typed in the rate box; null means "show the saved or default rate"
+  const [rateDraft, setRateDraft] = useState<string | null>(null);
 
   // drafts describe the settings they were built from — any change needs a fresh preview
   useEffect(() => { setDrafts(null); }, [classType, segment, bpmMin, bpmMax, genres, vocalMode, lengthSeconds, quantity, extra]);
@@ -98,7 +98,19 @@ export default function BatchForm({ configured }: { configured: boolean }) {
     setDrafts(buildDrafts({ classType, segment, bpmMin, bpmMax, genres, vocalMode, lengthSeconds, quantity, extraDirection: extra }));
 
   const minutes = drafts ? totalMinutes(drafts) : (quantity * lengthSeconds) / 60;
-  const cost = estimateCost(minutes, rate);
+  const rate = Number(rateDraft) > 0 ? Number(rateDraft) : usage.rate;
+  const credits = estimateCredits(minutes, rate);
+  const balance = usage.subscription;
+  const balanceUnread = configured && !balance.isFetching && usage.remainingCredits == null;
+  const { blocked, overMonthBy } = checkBatch({
+    minutes, credits, remainingCredits: usage.remainingCredits, monthMinutes: usage.monthMinutes, monthLimit: usage.monthLimit,
+  });
+  const saveRate = (value: number | null) =>
+    saveSettings.mutate({ credits_per_minute: value }, {
+      onSuccess: () => setRateDraft(null),
+      onError: (error) => toast({ title: 'Could not save the rate', description: (error as Error).message, variant: 'destructive' }),
+    });
+  const openConfirm = () => { balance.refetch(); setConfirmOpen(true); };
 
   const create = useMutation({
     mutationFn: async (status: 'queued' | 'draft') => {
@@ -273,17 +285,55 @@ export default function BatchForm({ configured }: { configured: boolean }) {
                   <p className="text-lg font-semibold">{minutes.toFixed(1)} min</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Estimated cost</p>
-                  <p className="text-lg font-semibold">${cost.toFixed(2)}</p>
+                  <p className="text-xs text-muted-foreground">Estimated credits</p>
+                  <p className="text-lg font-semibold">{credits.toLocaleString()}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Credits left</p>
+                  <p className="text-lg font-semibold">
+                    {usage.remainingCredits != null ? usage.remainingCredits.toLocaleString() : balance.isFetching ? '…' : 'unknown'}
+                  </p>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="wm-rate" className="text-xs text-muted-foreground">$ per minute</Label>
-                  <Input id="wm-rate" type="number" inputMode="decimal" step="0.01" min={0} className="w-24 h-9" value={rate}
-                    onChange={(e) => { const v = Number(e.target.value); setRate(v); if (v > 0) localStorage.setItem(RATE_KEY, String(v)); }} />
+                  <Label htmlFor="wm-rate" className="text-xs text-muted-foreground">Credits per minute</Label>
+                  <Input id="wm-rate" type="number" inputMode="numeric" step="1" min={1} className="w-28 h-9"
+                    value={rateDraft ?? String(usage.rate)}
+                    onChange={(e) => setRateDraft(e.target.value)}
+                    onBlur={() => {
+                      const value = Number(rateDraft);
+                      if (rateDraft == null) return;
+                      if (value > 0 && value !== usage.rate) saveRate(value); else setRateDraft(null);
+                    }} />
                 </div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                {usage.rateIsCustom
+                  ? <>Using your rate. <button type="button" className="underline" onClick={() => saveRate(null)}>Reset to {usage.defaultRate.toLocaleString()}</button></>
+                  : usage.realSamples >= 3
+                    ? `Rate is the average real cost of ${usage.realSamples} generated tracks.`
+                    : 'Rate is from the first three tracks (16,704 credits for 10.5 minutes). It switches to the average real cost once ElevenLabs has reported it for 3 tracks.'}
+              </p>
+              {blocked && (
+                <Alert variant="destructive">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    Not enough credits: this batch needs about {credits.toLocaleString()} and the account has {usage.remainingCredits!.toLocaleString()} left. Generate is off — lower the quantity or song length, or save as drafts.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {balanceUnread && (
+                <Alert><AlertTriangle className="h-4 w-4" /><AlertDescription>The credit balance could not be read, so this batch is not checked against it. You can still generate.</AlertDescription></Alert>
+              )}
+              {overMonthBy > 0 && (
+                <Alert>
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    This batch would bring the month to {(usage.monthMinutes + minutes).toFixed(1)} minutes, {overMonthBy.toFixed(1)} over your {usage.monthLimit}-minute limit. You can still generate.
+                  </AlertDescription>
+                </Alert>
+              )}
               <div className="flex flex-col gap-2 sm:flex-row">
-                <Button onClick={() => setConfirmOpen(true)} disabled={!configured || create.isPending || drafts.some((d) => !d.prompt.trim())}>
+                <Button onClick={openConfirm} disabled={!configured || blocked || create.isPending || drafts.some((d) => !d.prompt.trim())}>
                   {create.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                   Generate {drafts.length} track{drafts.length === 1 ? '' : 's'}
                 </Button>
@@ -301,13 +351,30 @@ export default function BatchForm({ configured }: { configured: boolean }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Generate {drafts?.length ?? 0} track{drafts?.length === 1 ? '' : 's'}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {minutes.toFixed(1)} minutes of music, about ${cost.toFixed(2)} at ${rate.toFixed(2)} per minute. This is an estimate — ElevenLabs bills your account for each track it makes.
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                <p>Total music: <strong className="text-foreground">{minutes.toFixed(1)} minutes</strong></p>
+                <p>Estimated credits: <strong className="text-foreground">{credits.toLocaleString()}</strong> (at {rate.toLocaleString()} per minute)</p>
+                <p>
+                  Credits remaining:{' '}
+                  <strong className="text-foreground">
+                    {balance.isFetching ? 'checking…' : usage.remainingCredits != null ? usage.remainingCredits.toLocaleString() : 'could not be read'}
+                  </strong>
+                </p>
+                {!balance.isFetching && blocked && (
+                  <p className="text-destructive">The estimate is more than the credits remaining, so this batch cannot be generated.</p>
+                )}
+                {balanceUnread && <p>The balance could not be read from ElevenLabs. You can still generate, without that check.</p>}
+                {overMonthBy > 0 && (
+                  <p>This passes your {usage.monthLimit}-minute monthly limit by {overMonthBy.toFixed(1)} minutes.</p>
+                )}
+                <p>This is an estimate — ElevenLabs charges your account for each track it makes.</p>
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Not yet</AlertDialogCancel>
-            <AlertDialogAction onClick={() => create.mutate('queued')}>Confirm and generate</AlertDialogAction>
+            <AlertDialogAction disabled={blocked || balance.isFetching} onClick={() => create.mutate('queued')}>Confirm and generate</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

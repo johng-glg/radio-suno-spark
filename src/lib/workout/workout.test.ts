@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildDrafts, buildPrompt, spreadBpm, spreadGenres, styleWarning, estimateCost, totalMinutes } from './prompts';
-import { CLASS_PRESETS, defaultBpmRange, MAX_BATCH_TRACKS, DEFAULT_COST_PER_MINUTE } from './presets';
+import { buildDrafts, buildPrompt, spreadBpm, spreadGenres, styleWarning, totalMinutes } from './prompts';
+import { CLASS_PRESETS, defaultBpmRange, MAX_BATCH_TRACKS } from './presets';
+import { checkBatch, creditsRemaining, defaultCreditsPerMinute, estimateCredits, minutesThisMonth } from './usage';
 import { correctToTarget, estimateTempo, isOffTarget, tapTempo } from './bpm';
 import { buildSet, segmentTargets, setToCsv } from './setBuilder';
 import type { WorkoutTrack } from './types';
@@ -49,10 +50,45 @@ describe('prompts', () => {
     expect(styleWarning('Sounds like a hit')).not.toBeNull();
     expect(styleWarning('more cowbell')).toBeNull();
   });
-  it('estimates cost at $0.15 per minute', () => {
-    const drafts = buildDrafts({ ...base, quantity: 4 });
-    expect(totalMinutes(drafts)).toBe(14);
-    expect(estimateCost(14, DEFAULT_COST_PER_MINUTE)).toBe(2.1);
+  it('adds up the minutes in a batch', () => {
+    expect(totalMinutes(buildDrafts({ ...base, quantity: 4 }))).toBe(14);
+  });
+});
+
+describe('credits and monthly minutes', () => {
+  const t = (over: Record<string, unknown> = {}) => ({ requested_length_seconds: 210, ...over });
+  it('estimates 1591 credits per minute by default', () => {
+    expect(defaultCreditsPerMinute([]).rate).toBe(1591);
+    // three 210-second tracks = 10.5 minutes, about the 16,704 credits they really used
+    expect(estimateCredits(10.5, 1591)).toBe(16706);
+  });
+  it('uses the average of real costs only once three exist', () => {
+    expect(defaultCreditsPerMinute([t({ credits_used: 7000 }), t({ credits_used: 7000 }), t()]).rate).toBe(1591);
+    expect(defaultCreditsPerMinute([t({ credits_used: 7000 }), t({ credits_used: 7000 }), t({ credits_used: 7000 })]))
+      .toEqual({ rate: 2000, samples: 3 });
+  });
+  it('counts only tracks generated in this calendar month', () => {
+    const now = new Date(2026, 11, 22);
+    const tracks = [
+      t({ generated_at: new Date(2026, 11, 1, 0, 5).toISOString() }),
+      t({ generated_at: new Date(2026, 11, 20).toISOString(), actual_duration_seconds: 180 }),
+      t({ generated_at: new Date(2026, 10, 30, 23).toISOString() }),
+      t({ generated_at: new Date(2025, 11, 15).toISOString() }),
+      t({ generated_at: null }),
+    ];
+    expect(minutesThisMonth(tracks, now)).toBe(6.5);
+  });
+  it('blocks a batch only when it is known to exceed the credits left', () => {
+    const batch = { minutes: 10.5, credits: 16706, monthMinutes: 21, monthLimit: 62 };
+    expect(creditsRemaining(90000, 100000)).toBe(10000);
+    expect(checkBatch({ ...batch, remainingCredits: 10000 }).blocked).toBe(true);
+    expect(checkBatch({ ...batch, remainingCredits: 16706 }).blocked).toBe(false);
+    expect(checkBatch({ ...batch, remainingCredits: null }).blocked).toBe(false);
+  });
+  it('warns, without blocking, when a batch passes the monthly minutes', () => {
+    const over = checkBatch({ minutes: 10.5, credits: 1, remainingCredits: 100, monthMinutes: 55, monthLimit: 62 });
+    expect(over).toEqual({ blocked: false, overMonthBy: 3.5 });
+    expect(checkBatch({ minutes: 7, credits: 1, remainingCredits: 100, monthMinutes: 55, monthLimit: 62 }).overMonthBy).toBe(0);
   });
 });
 
@@ -92,7 +128,7 @@ const track = (id: string, segment: string, over: Partial<WorkoutTrack> = {}): W
   id, batch_id: 'b', title: id, class_type: 'step', segment, genre: 'afro house', target_bpm: 120, measured_bpm: null, bpm_source: null,
   vocal_mode: 'instrumental', requested_length_seconds: 210, actual_duration_seconds: null, prompt: '', status: 'ready',
   review_status: 'approved', error: null, attempts: 1, storage_path: `${id}.mp3`, notes: null, provider: 'elevenlabs', model_id: 'music_v2_5',
-  provider_plan: null, provider_request_id: 'req', generated_at: null, started_at: null, next_attempt_at: null, created_by: 'u',
+  provider_plan: null, provider_plan_source: null, credits_used: null, provider_request_id: 'req', generated_at: null, started_at: null, next_attempt_at: null, created_by: 'u',
   created_at: '', updated_at: '', ...over,
 } as WorkoutTrack);
 
@@ -122,7 +158,7 @@ describe('set builder', () => {
   });
   it('exports the rights log in the CSV', () => {
     const csv = setToCsv([{ track: track('m1', 'main', { title: 'A, "B"' }), segment: 'main' }]);
-    expect(csv.split('\n')[0]).toContain('provider,model_id,provider_plan,provider_request_id');
+    expect(csv.split('\n')[0]).toContain('provider,model_id,provider_plan,provider_request_id,provider_plan_source,credits_used');
     expect(csv).toContain('"A, ""B"""');
     expect(csv).toContain('elevenlabs,music_v2_5');
   });

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Download, Hand, Loader2, Play, RefreshCw, RotateCcw, Square, Trash2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { TRACKS_KEY, signedWorkoutUrl, useUpdateTrack } from '@/hooks/useWorkout';
+import { TRACKS_KEY, signedWorkoutUrl, useUpdateTrack, useWorkoutSettings } from '@/hooks/useWorkout';
 import { useToast } from '@/hooks/use-toast';
 import { BPM_TOLERANCE, isOffTarget, tapTempo } from '@/lib/workout/bpm';
 import { classLabel } from '@/lib/workout/presets';
@@ -27,6 +27,7 @@ interface Props {
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   draft: 'outline', queued: 'secondary', generating: 'secondary', ready: 'default', failed: 'destructive',
 };
+const PLAN_SOURCE: Record<string, string> = { api: 'from ElevenLabs', manual: 'set by hand' };
 const BPM_SOURCE: Record<string, string> = { estimated: 'estimated', tap: 'tapped', manual: 'set by hand' };
 
 export default function TrackCard({ track, playingUrl, onPlay, onStop, onAudioPlay, analyzing, onReanalyze }: Props) {
@@ -35,6 +36,10 @@ export default function TrackCard({ track, playingUrl, onPlay, onStop, onAudioPl
   const update = useUpdateTrack();
   const [notes, setNotes] = useState(track.notes ?? '');
   const [manualBpm, setManualBpm] = useState('');
+  const settings = useWorkoutSettings();
+  // null = not typed yet, so the box starts from "Plan on this account"
+  const [planText, setPlanText] = useState<string | null>(null);
+  const planValue = planText ?? settings.data?.fallback_plan ?? '';
   const [tapped, setTapped] = useState<number | null>(null);
   const [tapCount, setTapCount] = useState(0);
   const taps = useRef<number[]>([]);
@@ -219,10 +224,24 @@ export default function TrackCard({ track, playingUrl, onPlay, onStop, onAudioPl
           <summary className="cursor-pointer text-muted-foreground">Prompt{ready ? ' and rights log' : ''}</summary>
           <p className="mt-2 whitespace-pre-wrap break-words">{track.prompt}</p>
           {ready && (
-            <p className="mt-2 text-xs text-muted-foreground break-words">
-              {track.provider} · {track.model_id} · plan: {track.provider_plan ?? 'unknown'} · request: {track.provider_request_id ?? 'not returned'}
-              {track.generated_at ? ` · ${new Date(track.generated_at).toLocaleString()}` : ''} · attempts: {track.attempts}
-            </p>
+            <>
+              <p className="mt-2 text-xs text-muted-foreground break-words">
+                {track.provider} · {track.model_id} · plan: {track.provider_plan
+                  ? `${track.provider_plan}${track.provider_plan_source ? ` (${PLAN_SOURCE[track.provider_plan_source] ?? track.provider_plan_source})` : ''}`
+                  : 'not recorded'} · credits: {track.credits_used != null ? track.credits_used.toLocaleString() : 'not reported'} · request: {track.provider_request_id ?? 'not returned'}
+                {track.generated_at ? ` · ${new Date(track.generated_at).toLocaleString()}` : ''} · attempts: {track.attempts}
+              </p>
+              {!track.provider_plan && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Input aria-label="ElevenLabs plan for this track" placeholder="Plan when generated, e.g. creator" className="h-9 w-56 max-w-full"
+                    maxLength={60} value={planValue} onChange={(e) => setPlanText(e.target.value)} />
+                  <Button size="sm" variant="outline" disabled={!planValue.trim()}
+                    onClick={() => patch({ provider_plan: planValue.trim(), provider_plan_source: 'manual' }, 'Plan saved to the rights log')}>
+                    Save plan
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </details>
       </CardContent>
