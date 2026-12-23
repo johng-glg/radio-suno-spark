@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDown, ArrowUp, Download, Loader2, Save, Trash2, Wand2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Download, Loader2, Pause, Play, Save, SkipBack, SkipForward, Square, Trash2, Wand2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { CLASS_PRESETS, classLabel, getPreset } from '@/lib/workout/presets';
 import { SET_MINUTES, buildSet, formatDuration, setToCsv, totalSeconds, trackSeconds, type SetItem } from '@/lib/workout/setBuilder';
 import { SEGMENTS, SEGMENT_LABELS, suitsClass, type Segment, type WorkoutTrack } from '@/lib/workout/types';
 import { SETS_KEY } from '@/hooks/useWorkout';
+import { useWorkoutSetPlayer } from '@/hooks/useWorkoutSetPlayer';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,8 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
   const [missing, setMissing] = useState<Record<Segment, number> | null>(null);
   const [name, setName] = useState('');
   const [setId, setSetId] = useState<string | null>(null);
+  const player = useWorkoutSetPlayer();
+  const playlistName = name.trim() || `${classLabel(classType)} ${minutes} min`;
 
   const sets = useQuery({
     queryKey: SETS_KEY,
@@ -138,6 +141,27 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
 
   return (
     <div className="space-y-6">
+      <section aria-label="Set playlist player" className={player.queue.length ? 'rounded-lg border border-border bg-card p-4 space-y-3' : 'hidden'}>
+        <div aria-live="polite">
+          <p className="font-medium break-words">{player.name}</p>
+          <p className="text-sm text-muted-foreground">
+            {player.finished ? 'Set finished' : `Track ${player.index + 1} of ${player.queue.length}`} · {player.queue[player.index]?.track.title}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={player.previous} disabled={player.index === 0}><SkipBack className="h-4 w-4 mr-1" />Previous</Button>
+          <Button size="sm" disabled={player.loading} onClick={player.playing ? player.pause : player.resume}>
+            {player.loading ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : player.playing ? <Pause className="h-4 w-4 mr-1" /> : <Play className="h-4 w-4 mr-1" />}
+            {player.loading ? 'Loading track…' : player.playing ? 'Pause set' : player.finished ? 'Replay set' : 'Resume set'}
+          </Button>
+          <Button size="sm" variant="outline" onClick={player.next} disabled={player.index >= player.queue.length - 1}><SkipForward className="h-4 w-4 mr-1" />Next</Button>
+          <Button size="sm" variant="outline" onClick={player.stop}><Square className="h-4 w-4 mr-1" />Stop set</Button>
+        </div>
+        <audio ref={player.audioRef} controls preload="none" aria-label="Workout set audio" className="w-full"
+          onPlay={player.onPlay} onPause={player.onPause} onEnded={player.ended} onError={player.onError} />
+        {player.error && <p role="alert" className="text-sm text-destructive">{player.error}</p>}
+        <p className="text-xs text-muted-foreground">Plays in order and advances automatically. Changes to the set apply the next time you press Play set.</p>
+      </section>
       <Card>
         <CardHeader>
           <CardTitle>Build a class set</CardTitle>
@@ -193,11 +217,15 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
+            <Button onClick={() => player.play(items, playlistName)} disabled={items.length === 0}>
+              <Play className="h-4 w-4 mr-2" />Play set
+            </Button>
             {items.map((item, index) => (
               <div key={item.track.id} className="rounded-lg border border-border p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-medium break-words">{index + 1}. {item.track.title}</p>
+                    {player.queue[player.index]?.track.id === item.track.id && <Badge variant="outline">{player.playing ? 'Now playing' : 'Selected for playback'}</Badge>}
                     <div className="flex flex-wrap gap-1.5 mt-1">
                       <Badge variant="outline">{SEGMENT_LABELS[item.segment]}</Badge>
                       <Badge variant="secondary">{item.track.measured_bpm ?? item.track.target_bpm ?? 'No'} BPM</Badge>
@@ -205,6 +233,7 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
                     </div>
                   </div>
                   <div className="flex shrink-0">
+                    <Button size="icon" variant="ghost" className="h-9 w-9" aria-label={`Play from track ${index + 1}`} onClick={() => player.play(items, playlistName, index)}><Play className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" className="h-9 w-9" title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" className="h-9 w-9" title="Move down" disabled={index === items.length - 1} onClick={() => move(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" className="h-9 w-9" title="Remove" onClick={() => setItems((c) => c.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
@@ -272,6 +301,7 @@ export default function SetBuilder({ tracks }: { tracks: WorkoutTrack[] }) {
                   </p>
                 </div>
                 <div className="flex gap-1">
+                  <Button size="sm" variant="outline" disabled={!savedItems.length} onClick={() => { open(saved); player.play(savedItems, saved.name); }}><Play className="h-4 w-4 mr-1" />Play</Button>
                   <Button size="sm" variant="outline" onClick={() => open(saved)}>Open</Button>
                   <Button size="sm" variant="outline" onClick={() => downloadCsv(saved.name, savedItems)}>CSV</Button>
                   <Button size="icon" variant="ghost" className="h-9 w-9" title="Delete set" onClick={() => removeSet.mutate(saved.id)}><Trash2 className="h-4 w-4" /></Button>

@@ -155,7 +155,8 @@ export default function WorkoutMusicPage() {
               <TrackLibrary tracks={tracks} analyzingId={analyzer.analyzingId} onReanalyze={analyzer.reanalyze} />
             )}
           </TabsContent>
-          <TabsContent value="sets"><SetBuilder tracks={tracks} /></TabsContent>
+          {/* Keep the set player alive when switching workout tabs. */}
+          <TabsContent value="sets" forceMount className="data-[state=inactive]:hidden"><SetBuilder tracks={tracks} /></TabsContent>
         </Tabs>
       </div>
     </div>
