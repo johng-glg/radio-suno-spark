@@ -284,7 +284,6 @@ export default function TrackCard({ track, playingUrl, onPlay, onStop, onAudioPl
           {uploaded ? (
             <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground break-words">
               <dt>Provider</dt><dd>{track.provider}</dd>
-              <dt>Suno plan</dt><dd>{track.provider_plan}</dd>
               <dt>Model</dt><dd>{track.model_id ?? 'not recorded'}</dd>
               <dt>Suno link</dt>
               <dd>{track.source_url ? <a className="underline break-all" href={track.source_url} target="_blank" rel="noopener noreferrer">{track.source_url}</a> : 'not recorded'}</dd>

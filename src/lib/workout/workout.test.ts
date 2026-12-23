@@ -219,13 +219,13 @@ describe('set builder', () => {
   });
   it('exports the Suno rights log for uploaded songs', () => {
     const up = track('up', 'main', {
-      origin: 'uploaded', provider: 'suno', provider_plan: 'Premier', model_id: 'v4.5', source_url: 'https://suno.com/song/abc',
+      origin: 'uploaded', provider: 'suno', provider_plan: 'not recorded', model_id: 'v4.5', source_url: 'https://suno.com/song/abc',
       downloaded_on: '2026-12-22', original_filename: 'Song 120bpm.mp3', uploaded_by: 'u1', uploaded_by_email: 'a@b.c',
       uploaded_at: '2026-12-22T10:00:00Z', rights_confirmation: RIGHTS_STATEMENT, rights_confirmed_by: 'u1', rights_confirmed_at: '2026-12-22T10:00:00Z',
     });
     const [header, row] = setToCsv([{ track: up, segment: 'main' }]).split('\n');
     expect(header).toContain('source_url,downloaded_on,original_filename,uploaded_by,uploaded_by_email,uploaded_at,rights_confirmation,rights_confirmed_by,rights_confirmed_at');
-    expect(row).toContain('uploaded,suno,v4.5,Premier');
+    expect(row).toContain('uploaded,suno,v4.5,not recorded');
     expect(row).toContain('https://suno.com/song/abc,2026-12-22,Song 120bpm.mp3,u1,a@b.c');
     expect(row).toContain(RIGHTS_STATEMENT);
   });
@@ -234,7 +234,7 @@ describe('set builder', () => {
 describe('uploads', () => {
   const details: UploadDetails = {
     title: ' Country Line ', classType: 'step', extraClasses: ['dance cardio', 'step'], segment: 'main', genre: 'Country Rock', vocalMode: 'vocals',
-    targetBpm: '', sunoLink: '', notes: '', plan: 'Pro', planOther: '', model: '', downloadedOn: '2026-12-22',
+    targetBpm: '', sunoLink: '', notes: '', model: '', downloadedOn: '2026-12-22',
   };
   const stored = { path: 'uploads/x.mp3', fileName: 'Country Line.mp3', hash: 'abc', durationSeconds: 201.4, tempo: null };
 
@@ -280,8 +280,8 @@ describe('uploads', () => {
   it('saves an uploaded song as ready, pending review, outside any generation batch', () => {
     const row = buildUploadRow(details, stored);
     expect(row).toMatchObject({
-      origin: 'uploaded', batch_id: null, status: 'ready', review_status: 'pending', provider: 'suno', provider_plan: 'Pro',
-      provider_plan_source: 'manual', title: 'Country Line', genre: 'country rock', target_bpm: null, extra_class_types: ['dance cardio'],
+      origin: 'uploaded', batch_id: null, status: 'ready', review_status: 'pending', provider: 'suno', provider_plan: 'not recorded',
+      provider_plan_source: null, title: 'Country Line', genre: 'country rock', target_bpm: null, extra_class_types: ['dance cardio'],
       storage_path: 'uploads/x.mp3', original_filename: 'Country Line.mp3', content_hash: 'abc', actual_duration_seconds: 201.4,
       rights_confirmation: RIGHTS_STATEMENT, downloaded_on: '2026-12-22', bpm_source: 'no_beat',
     });
@@ -293,13 +293,15 @@ describe('uploads', () => {
     expect(buildUploadRow(details, { ...stored, tempo: { ...tempo, confidence: 'low' } })).toMatchObject({ measured_bpm: null, bpm_source: 'low_confidence' });
     expect(buildUploadRow(details, { ...stored, tempo: undefined })).toMatchObject({ measured_bpm: null, bpm_source: null });
   });
-  it('requires a Suno plan and a genre before saving', () => {
+  it('requires a title and valid optional details before saving', () => {
     expect(uploadProblems(details)).toEqual([]);
-    expect(uploadProblems({ ...details, plan: '' })).toEqual(['Suno plan']);
-    expect(uploadProblems({ ...details, plan: 'other', planOther: ' ' })).toEqual(['Suno plan']);
-    expect(uploadProblems({ ...details, plan: 'other', planOther: 'Pro (annual)' })).toEqual([]);
-    expect(uploadProblems({ ...details, genre: '' })).toEqual(['genre']);
+    expect(uploadProblems({ ...details, title: ' ' })).toEqual(['title']);
     expect(uploadProblems({ ...details, targetBpm: '500' })).toHaveLength(1);
     expect(uploadProblems({ ...details, sunoLink: 'suno.com/x' })).toHaveLength(1);
+  });
+  it('allows a blank genre and saves it as unlabelled', () => {
+    const blankGenre = { ...details, genre: ' ' };
+    expect(uploadProblems(blankGenre)).toEqual([]);
+    expect(buildUploadRow(blankGenre, stored)).toMatchObject({ genre: 'unlabelled' });
   });
 });

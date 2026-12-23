@@ -7,7 +7,6 @@ export const UPLOAD_EXTENSIONS = ['mp3', 'wav', 'm4a'] as const;
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const UPLOAD_CONCURRENCY = 3;
 export const UPLOAD_FOLDER = 'uploads';
-export const SUNO_PLANS = ['Pro', 'Premier'] as const;
 export const RIGHTS_STATEMENT = 'I downloaded these from Suno using its own download button while on a paid plan.';
 
 const CONTENT_TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' };
@@ -100,23 +99,14 @@ export interface UploadDetails {
   targetBpm: string;
   sunoLink: string;
   notes: string;
-  /** 'Pro', 'Premier', 'other' or '' when not chosen yet */
-  plan: string;
-  planOther: string;
   model: string;
   downloadedOn: string;
-}
-
-export function planName(d: Pick<UploadDetails, 'plan' | 'planOther'>): string {
-  return d.plan === 'other' ? d.planOther.trim() : d.plan;
 }
 
 /** What still has to be filled in before a song can be saved. */
 export function uploadProblems(d: UploadDetails): string[] {
   const problems: string[] = [];
   if (!d.title.trim()) problems.push('title');
-  if (!d.genre.trim()) problems.push('genre');
-  if (!planName(d)) problems.push('Suno plan');
   if (d.targetBpm.trim() && !(Number(d.targetBpm) >= 30 && Number(d.targetBpm) <= 240)) problems.push('target BPM between 30 and 240');
   if (d.sunoLink.trim() && !/^https:\/\/\S+$/i.test(d.sunoLink.trim())) problems.push('Suno link starting with https://');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.downloadedOn)) problems.push('download date');
@@ -145,7 +135,7 @@ export function buildUploadRow(d: UploadDetails, file: {
     class_type: d.classType,
     extra_class_types: d.extraClasses.filter((c) => c !== d.classType),
     segment: d.segment,
-    genre: d.genre.trim().toLowerCase(),
+    genre: d.genre.trim().toLowerCase() || 'unlabelled',
     vocal_mode: d.vocalMode,
     target_bpm: target,
     measured_bpm: bpm.bpm,
@@ -156,8 +146,8 @@ export function buildUploadRow(d: UploadDetails, file: {
     notes: d.notes.trim() || null,
     storage_path: file.path,
     provider: 'suno',
-    provider_plan: planName(d),
-    provider_plan_source: 'manual',
+    provider_plan: 'not recorded',
+    provider_plan_source: null,
     model_id: d.model.trim() || null,
     source_url: d.sunoLink.trim() || null,
     downloaded_on: d.downloadedOn,

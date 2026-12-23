@@ -9,7 +9,7 @@ import { CLASS_PRESETS } from '@/lib/workout/presets';
 import { formatDuration } from '@/lib/workout/setBuilder';
 import { SEGMENTS, SEGMENT_LABELS, type Segment, type VocalMode, type WorkoutTrack } from '@/lib/workout/types';
 import {
-  MAX_UPLOAD_BYTES, RIGHTS_STATEMENT, SUNO_PLANS, UPLOAD_CONCURRENCY, UPLOAD_EXTENSIONS, UPLOAD_FOLDER,
+  MAX_UPLOAD_BYTES, RIGHTS_STATEMENT, UPLOAD_CONCURRENCY, UPLOAD_EXTENSIONS, UPLOAD_FOLDER,
   buildUploadRow, checkFile, contentTypeFor, fileExtension, findDuplicates, guessFromFileName, runPool, sha256Hex,
   titleFromFileName, uploadProblems, type UploadDetails,
 } from '@/lib/workout/upload';
@@ -64,7 +64,7 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
   const input = useRef<HTMLInputElement>(null);
   const preparing = useRef(false);
 
-  const [bulk, setBulk] = useState({ classType: KEEP, segment: KEEP, vocalMode: KEEP, plan: KEEP, planOther: '', genre: '', extraClasses: [] as string[] });
+  const [bulk, setBulk] = useState({ classType: KEEP, segment: KEEP, vocalMode: KEEP, genre: '', extraClasses: [] as string[] });
 
   const knownGenres = useMemo(
     () => Array.from(new Set([...CLASS_PRESETS.flatMap((p) => p.genres), ...tracks.map((t) => t.genre)])),
@@ -85,7 +85,7 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
         selected: false, keepDuplicate: false, stage: 'idle', progress: 0, error: null,
         details: {
           title: titleFromFileName(file.name), classType: CLASS_PRESETS[0].id, extraClasses: [], segment: 'main', genre: guess.genre ?? '',
-          vocalMode: 'vocals', targetBpm: guess.bpm != null ? String(guess.bpm) : '', sunoLink: '', notes: '', plan: '', planOther: '',
+          vocalMode: 'vocals', targetBpm: guess.bpm != null ? String(guess.bpm) : '', sunoLink: '', notes: '',
           model: '', downloadedOn: today(),
         },
       };
@@ -188,13 +188,12 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
       if (bulk.segment !== KEEP) d.segment = bulk.segment as Segment;
       if (bulk.vocalMode !== KEEP) d.vocalMode = bulk.vocalMode as VocalMode;
       if (bulk.genre.trim()) d.genre = bulk.genre.trim();
-      if (bulk.plan !== KEEP) { d.plan = bulk.plan; d.planOther = bulk.plan === 'other' ? bulk.planOther : ''; }
       if (bulk.extraClasses.length > 0) d.extraClasses = bulk.extraClasses;
       d.extraClasses = d.extraClasses.filter((c) => c !== d.classType);
       return { ...item, details: d };
     }));
   };
-  const bulkEmpty = bulk.classType === KEEP && bulk.segment === KEEP && bulk.vocalMode === KEEP && bulk.plan === KEEP
+  const bulkEmpty = bulk.classType === KEEP && bulk.segment === KEEP && bulk.vocalMode === KEEP
     && !bulk.genre.trim() && bulk.extraClasses.length === 0;
 
   const canUpload = pending.length > 0 && confirmed && !running && checking === 0 && incomplete.length === 0;
@@ -239,7 +238,7 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
             <CardDescription>Choose what to set, then apply it to every song or only the ticked ones. Anything left on "No change" is kept.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <div className="space-y-1">
                 <Label htmlFor="wm-bulk-class" className="text-xs text-muted-foreground">Class</Label>
                 <Select value={bulk.classType} onValueChange={(v) => setBulk((b) => ({ ...b, classType: v }))}>
@@ -274,21 +273,6 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
                     <SelectItem value="instrumental">Instrumental</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="wm-bulk-plan" className="text-xs text-muted-foreground">Suno plan</Label>
-                <Select value={bulk.plan} onValueChange={(v) => setBulk((b) => ({ ...b, plan: v }))}>
-                  <SelectTrigger id="wm-bulk-plan" className="h-9"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={KEEP}>No change</SelectItem>
-                    {SUNO_PLANS.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-                {bulk.plan === 'other' && (
-                  <Input aria-label="Other Suno plan for all" className="h-9" placeholder="Plan name" maxLength={60}
-                    value={bulk.planOther} onChange={(e) => setBulk((b) => ({ ...b, planOther: e.target.value }))} />
-                )}
               </div>
             </div>
             <div className="space-y-1.5">
@@ -413,8 +397,8 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
                             </Select>
                           </div>
                           <div className="space-y-1">
-                            <Label htmlFor={`g-${item.id}`} className="text-xs text-muted-foreground">Genre</Label>
-                            <Input id={`g-${item.id}`} className="h-9" maxLength={60} placeholder="e.g. country rock" value={d.genre}
+                            <Label htmlFor={`g-${item.id}`} className="text-xs text-muted-foreground">Genre (optional)</Label>
+                            <Input id={`g-${item.id}`} className="h-9" maxLength={60} placeholder="Saved as unlabelled if blank" value={d.genre}
                               onChange={(e) => edit(item.id, { genre: e.target.value })} />
                           </div>
                           <div className="space-y-1">
@@ -426,20 +410,6 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
                                 <SelectItem value="instrumental">Instrumental</SelectItem>
                               </SelectContent>
                             </Select>
-                          </div>
-                          <div className="space-y-1">
-                            <Label htmlFor={`p-${item.id}`} className="text-xs text-muted-foreground">Suno plan</Label>
-                            <Select value={d.plan || undefined} disabled={isLocked} onValueChange={(v) => edit(item.id, { plan: v })}>
-                              <SelectTrigger id={`p-${item.id}`} className="h-9"><SelectValue placeholder="Choose…" /></SelectTrigger>
-                              <SelectContent>
-                                {SUNO_PLANS.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-                                <SelectItem value="other">Other</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            {d.plan === 'other' && (
-                              <Input aria-label="Other Suno plan" className="h-9" placeholder="Plan name" maxLength={60} value={d.planOther}
-                                onChange={(e) => edit(item.id, { planOther: e.target.value })} />
-                            )}
                           </div>
                           <div className="space-y-1">
                             <Label htmlFor={`b-${item.id}`} className="text-xs text-muted-foreground">Target BPM (optional)</Label>
@@ -498,7 +468,7 @@ export default function UploadTab({ tracks }: { tracks: WorkoutTrack[] }) {
                 <Alert variant="destructive">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertTitle>{incomplete.length} song{incomplete.length === 1 ? ' needs' : 's need'} details</AlertTitle>
-                  <AlertDescription>Each song needs a title, a genre and a Suno plan. Use "Fill in many at once" above to set them together.</AlertDescription>
+                  <AlertDescription>Each song needs a title. Any target BPM or Suno link you enter must be valid; genre is optional.</AlertDescription>
                 </Alert>
               )}
               <div className="flex flex-wrap items-center gap-2">
